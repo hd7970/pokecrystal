@@ -37,3 +37,8 @@ gfx/pokemon/*/frames.asm
 *.sn*
 *.sa*
 *.sg1
+
+# test suite outputs
+*.bps
+__pycache__/
+change-report.md
