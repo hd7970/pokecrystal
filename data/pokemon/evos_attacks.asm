@@ -2247,10 +2247,12 @@ LedybaEvosAttacks:
 	db 0 ; no more evolutions
 	db 1, TACKLE
 	db 8, SUPERSONIC
+	db 12, MACH_PUNCH
 	db 15, COMET_PUNCH
 	db 22, LIGHT_SCREEN
 	db 22, REFLECT
 	db 22, SAFEGUARD
+	db 26, WING_ATTACK
 	db 29, BATON_PASS
 	db 36, SWIFT
 	db 43, AGILITY
@@ -2262,7 +2264,9 @@ LedianEvosAttacks:
 	db 1, TACKLE
 	db 1, SUPERSONIC
 	db 8, SUPERSONIC
+	db 12, MACH_PUNCH
 	db 15, COMET_PUNCH
+	db 18, WING_ATTACK
 	db 24, LIGHT_SCREEN
 	db 24, REFLECT
 	db 24, SAFEGUARD
