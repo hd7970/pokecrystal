@@ -1,0 +1,66 @@
+name: Tests
+
+# Runs the mod test suite (tests/run_all.py) on every pull request and on
+# pushes to master: build check, data checks, and the change report against
+# original Crystal. The change report is shown on the run's summary page, and
+# the report and BPS patch are attached to the run as artifacts.
+
+on:
+  pull_request:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+env:
+  rgbds_version: v1.0.4
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0  # the change report compares with master
+
+      - name: Checkout rgbds
+        uses: actions/checkout@v7
+        with:
+          path: rgbds
+          ref: ${{ env.rgbds_version }}
+          repository: gbdev/rgbds
+
+      - name: Install rgbds
+        working-directory: rgbds
+        run: |
+          sudo apt-get update
+          sudo apt-get install -yq bison libpng-dev pkg-config
+          sudo make -j$(nproc) install
+
+      - name: Remove rgbds
+        run: rm -rf rgbds
+
+      - name: Run test suite
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="origin/${{ github.base_ref }}"
+          else
+            base="origin/master"
+          fi
+          # On a push to master the base is master itself, so the report is empty.
+          python3 tests/run_all.py --base "$base" --report change-report.md --patch-out pokecrystal-mod.bps
+
+      - name: Add change report to the summary
+        if: always()
+        run: |
+          if [ -f change-report.md ]; then cat change-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload change report and patch
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: change-report-and-patch
+          path: |
+            change-report.md
+            pokecrystal-mod.bps
+          if-no-files-found: ignore
