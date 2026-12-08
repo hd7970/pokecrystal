@@ -15,7 +15,7 @@ Three layers, from cheapest to most thorough:
 
 When your PR changes a move: update (or add) its line in MOVE_SPECS, add it
 to CHANGED_MOVES, and if the effect code changed, update or add an effect
-test. Values below are original Crystal.
+test. Values below are this branch's (balance mod); comments give the originals.
 """
 from dataclasses import dataclass
 
@@ -45,20 +45,41 @@ MOVE_SPECS = [
     MoveSpec("TACKLE", 35, "NORMAL", 95, 35, "EFFECT_NORMAL_HIT"),
     MoveSpec("EMBER", 40, "FIRE", 100, 25, "EFFECT_BURN_HIT", chance=10),
     MoveSpec("THUNDERBOLT", 95, "ELECTRIC", 100, 15, "EFFECT_PARALYZE_HIT", chance=10),
-    MoveSpec("MEGA_DRAIN", 40, "GRASS", 100, 10, "EFFECT_LEECH_HIT"),
-    MoveSpec("FURY_CUTTER", 10, "BUG", 95, 20, "EFFECT_FURY_CUTTER"),
-    MoveSpec("ROCK_SMASH", 20, "FIGHTING", 100, 15, "EFFECT_DEFENSE_DOWN_HIT", chance=50),
     MoveSpec("WING_ATTACK", 60, "FLYING", 100, 35, "EFFECT_NORMAL_HIT"),
     MoveSpec("SWORDS_DANCE", 0, "NORMAL", 100, 30, "EFFECT_ATTACK_UP_2", damage_check=False),
-    MoveSpec("PIN_MISSILE", 14, "BUG", 85, 20, "EFFECT_MULTI_HIT", damage_check=False),
+    # Balance mod: move buffs (PR 2). Original values in the comments.
+    MoveSpec("BIND", 15, "NORMAL", 85, 20, "EFFECT_TRAP_TARGET"),  # acc 75
+    MoveSpec("WRAP", 15, "NORMAL", 90, 20, "EFFECT_TRAP_TARGET"),  # acc 85
+    MoveSpec("TWINEEDLE", 40, "BUG", 100, 20, "EFFECT_POISON_MULTI_HIT", chance=20,
+             damage_check=False),  # 25 power
+    MoveSpec("PIN_MISSILE", 25, "BUG", 95, 20, "EFFECT_MULTI_HIT", damage_check=False),  # 14/85
+    MoveSpec("MEGA_DRAIN", 50, "GRASS", 100, 15, "EFFECT_LEECH_HIT"),  # 40/100/10
+    MoveSpec("FIRE_SPIN", 35, "FIRE", 85, 15, "EFFECT_TRAP_TARGET"),  # 15/70
+    MoveSpec("LICK", 30, "GHOST", 100, 30, "EFFECT_PARALYZE_HIT", chance=30,
+             defender="MACHAMP"),  # 20 power; Snorlax is immune to Ghost
+    MoveSpec("SMOG", 30, "POISON", 70, 20, "EFFECT_POISON_HIT", chance=40),  # 20 power
+    MoveSpec("CLAMP", 35, "WATER", 85, 10, "EFFECT_TRAP_TARGET"),  # acc 75
+    MoveSpec("LEECH_LIFE", 60, "BUG", 100, 15, "EFFECT_LEECH_HIT"),  # 20 power
+    MoveSpec("ZAP_CANNON", 120, "ELECTRIC", 50, 5, "EFFECT_PARALYZE_HIT", chance=100),  # 100 power
+    MoveSpec("GIGA_DRAIN", 75, "GRASS", 100, 10, "EFFECT_LEECH_HIT"),  # 60/100/5
+    MoveSpec("FURY_CUTTER", 20, "BUG", 95, 20, "EFFECT_FURY_CUTTER"),  # 10 power
+    MoveSpec("ANCIENTPOWER", 60, "ROCK", 100, 10, "EFFECT_ALL_UP_HIT", chance=10),  # 5 PP
+    MoveSpec("ROCK_SMASH", 40, "FIGHTING", 100, 15, "EFFECT_DEFENSE_DOWN_HIT", chance=50),  # 20 power
+    MoveSpec("WHIRLPOOL", 35, "WATER", 85, 15, "EFFECT_TRAP_TARGET"),  # 15/70
 ]
 
 # Moves this branch intentionally changes. Everything else must match the
 # baseline ROM byte for byte (checked only when --baseline-rom is given).
-CHANGED_MOVES = set()
+CHANGED_MOVES = {
+    "BIND", "WRAP", "TWINEEDLE", "PIN_MISSILE", "MEGA_DRAIN", "FIRE_SPIN", "LICK", "SMOG",
+    "CLAMP", "LEECH_LIFE", "ZAP_CANNON", "GIGA_DRAIN", "FURY_CUTTER", "ANCIENTPOWER",
+    "ROCK_SMASH", "WHIRLPOOL",
+}
 
-# Fury Cutter: how many times the damage can double (vanilla caps at 16x = 4 doublings).
-FURY_CUTTER_MAX_DOUBLINGS = 4
+# Fury Cutter: how many times the damage can double. Vanilla caps at 16x (4
+# doublings); the balance mod doubles base power to 20 and caps at 8x (3
+# doublings), so the ceiling stays 160 power.
+FURY_CUTTER_MAX_DOUBLINGS = 3
 
 
 def _pct(p):
@@ -86,11 +107,13 @@ def test_move_hits_for_spec_power(battle, spec):
 
 
 # ---------------------------------------------------------------- effects
-def test_mega_drain_heals_half_the_damage(battle):
-    battle.player = Mon("BELLSPROUT", 50, ["MEGA_DRAIN"], hp=10)
+@pytest.mark.parametrize("move", ["MEGA_DRAIN", "GIGA_DRAIN", "LEECH_LIFE"])
+def test_drain_moves_heal_half_the_damage(battle, move):
+    """The buffed drain moves still heal half the (larger) damage dealt."""
+    battle.player = Mon("BELLSPROUT", 50, [move], hp=10)
     battle.enemy = Mon("SNORLAX", 50, ["SPLASH"])
     battle.rng.no_luck()
-    use = battle.run([("MEGA_DRAIN", "SPLASH")]).turns[0].move("player")
+    use = battle.run([(move, "SPLASH")]).turns[0].move("player")
     healed = use.after.player.hp - use.before.player.hp
     assert use.damage > 0
     assert healed == min(max(1, use.damage // 2), use.before.player.max_hp - use.before.player.hp)
@@ -105,6 +128,18 @@ def test_fury_cutter_doubles_each_consecutive_hit_up_to_cap(battle):
     base = expected_damage(battle.emu, hits[0])
     for n, hit in enumerate(hits):
         assert hit.damage == base * 2 ** min(n, FURY_CUTTER_MAX_DOUBLINGS), f"hit {n + 1}"
+
+
+def test_fury_cutter_levels_off_at_fourth_use(battle):
+    """Balance mod: 20 power doubling 3 times (20/40/80/160), then stays at 160.
+
+    Vanilla went 10/20/40/80/160 and peaked on the fifth use."""
+    battle.player = Mon("SCYTHER", 30, ["FURY_CUTTER"])
+    battle.enemy = Mon("SNORLAX", 100, ["SPLASH"])
+    battle.rng.no_luck()
+    d = [t.move("player").damage for t in battle.run([("FURY_CUTTER", "SPLASH")] * 6).turns]
+    assert d[1] == 2 * d[0] and d[2] == 4 * d[0] and d[3] == 8 * d[0]
+    assert d[3] == d[4] == d[5]
 
 
 def test_fury_cutter_resets_after_a_miss(battle):
